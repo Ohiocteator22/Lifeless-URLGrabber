@@ -75,10 +75,12 @@ class URLGrabApp(
     ttk.Window,
 ):
     def __init__(self):
-        self.config = storage.load_config()
+        # NOTE: deliberately named app_config (not `config`) — a dict called
+        # `config` would shadow the inherited Misc.config method.
+        self.app_config = storage.load_config()
         self.settings = dict(DEFAULT_SETTINGS)
         for key, default in DEFAULT_SETTINGS.items():
-            self.settings[key] = self.config.get(key, default)
+            self.settings[key] = self.app_config.get(key, default)
 
         theme_name = self.settings.get("theme", "Dark")
         ttk_name = apply_theme(theme_name)
@@ -115,6 +117,9 @@ class URLGrabApp(
         )
         self.queue.auto_retry = int(
             self.settings.get("queue_auto_retry", 2)
+        )
+        self.queue.pause_on_error = bool(
+            self.settings.get("bandwidth_pause_on_drop", False)
         )
 
         self._restore_saved_state()
@@ -341,18 +346,18 @@ class URLGrabApp(
     # Config
     # ------------------------------------------------------------------
     def _restore_saved_state(self):
-        geo = self.config.get("window_geometry") or DEFAULT_GEOMETRY
+        geo = self.app_config.get("window_geometry") or DEFAULT_GEOMETRY
         try:
             self.geometry(geo)
         except Exception:
             self.geometry(DEFAULT_GEOMETRY)
 
-        folder = self.config.get("output_folder")
+        folder = self.app_config.get("output_folder")
         if folder and os.path.isdir(folder):
             self.output_path.set(folder)
 
     def _save_config(self):
-        cfg = dict(self.config)
+        cfg = dict(self.app_config)
         try:
             cfg["window_geometry"] = self.geometry()
         except Exception:

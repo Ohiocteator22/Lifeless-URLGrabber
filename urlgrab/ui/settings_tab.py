@@ -48,10 +48,31 @@ class SettingsTabMixin:
         canvas.pack(side=LEFT, fill=BOTH, expand=True)
         scrollbar.pack(side=RIGHT, fill=Y)
 
-        canvas.bind_all(
-            "<MouseWheel>",
-            lambda e: canvas.yview_scroll(-1 * (e.delta // 120), "units"),
-        )
+        def _on_wheel(event):
+            # Only scroll while the SETTINGS tab is selected, so other
+            # tabs' widgets keep their normal wheel behavior.
+            try:
+                if self.notebook.index(self.notebook.select()) != \
+                        self.notebook.index(tab):
+                    return
+            except Exception:
+                return
+            delta = getattr(event, "delta", 0)
+            if delta:
+                canvas.yview_scroll(-1 * (delta // 120), "units")
+            elif getattr(event, "num", None) == 4:    # Linux wheel up
+                canvas.yview_scroll(-1, "units")
+            elif getattr(event, "num", None) == 5:    # Linux wheel down
+                canvas.yview_scroll(1, "units")
+
+        # This tab is rebuilt on every theme switch; bind_all would stack
+        # duplicate handlers, so clear them before (re)binding.
+        canvas.unbind_all("<MouseWheel>")
+        canvas.unbind_all("<Button-4>")
+        canvas.unbind_all("<Button-5>")
+        canvas.bind_all("<MouseWheel>", _on_wheel)
+        canvas.bind_all("<Button-4>", _on_wheel)
+        canvas.bind_all("<Button-5>", _on_wheel)
 
         parent = self._settings_frame
         pad = tk.Frame(parent, bg=COLORS["surface"])
@@ -626,6 +647,9 @@ class SettingsTabMixin:
             "queue_auto_retry": auto_retry,
         }
         self.queue.auto_retry = auto_retry
+        # Wire the "Pause queue when a download fails" checkbox into the
+        # queue engine (previously this setting was saved but never used).
+        self.queue.pause_on_error = self.bw_pause_drop_var.get()
         self._save_config()
 
         self.settings_saved_var.set("Saved..")

@@ -1,10 +1,13 @@
+import os
 import threading
 
 try:
     import pystray
     from PIL import Image, ImageDraw
     HAS_PYSTRAY = True
-except ImportError:
+except Exception:
+    # ImportError if missing; pystray's X11 backend also raises
+    # DisplayNameError at import time when no display is available.
     HAS_PYSTRAY = False
 
 
@@ -25,6 +28,30 @@ def _default_icon_image():
     return img
 
 
+def _load_app_icon_image():
+    """Prefer the real app icon (icon.ico / icon.png) over the fallback."""
+    from .config import BASE_DIR
+
+    candidates = []
+    try:
+        from . import platform_utils
+        candidates.extend(platform_utils.get_app_icon_paths("icon"))
+    except Exception:
+        pass
+    for ext in (".ico", ".png", ".icns"):
+        candidates.append(os.path.join(BASE_DIR, "icon" + ext))
+
+    for path in candidates:
+        try:
+            if os.path.isfile(path):
+                img = Image.open(path).convert("RGBA")
+                img.load()
+                return img
+        except Exception:
+            continue
+    return None
+
+
 def start(app, on_new_download=None, on_show=None, on_quit=None):
     global _ICON, _THREAD
 
@@ -34,7 +61,7 @@ def start(app, on_new_download=None, on_show=None, on_quit=None):
         return True
 
     try:
-        image = _default_icon_image()
+        image = _load_app_icon_image() or _default_icon_image()
     except Exception:
         return False
 

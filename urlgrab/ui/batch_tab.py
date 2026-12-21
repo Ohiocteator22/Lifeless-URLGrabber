@@ -131,6 +131,7 @@ class BatchTabMixin:
         self.queue_tree.bind(
             "<Double-1>", lambda e: self._queue_edit()
         )
+        self.queue_tree.bind("<Delete>", lambda e: self._queue_remove())
 
         self.queue_menu = tk.Menu(
             self, tearoff=0,
@@ -147,6 +148,9 @@ class BatchTabMixin:
         )
         self.queue_menu.add_command(
             label="Resume", command=self._queue_resume_item,
+        )
+        self.queue_menu.add_command(
+            label="Cancel", command=self._queue_cancel_item,
         )
         self.queue_menu.add_command(
             label="Retry", command=self._queue_retry,
@@ -257,11 +261,13 @@ class BatchTabMixin:
         ).start()
 
     def _batch_load_playlist_thread(self, url):
+        proxy = (self.settings.get("proxy") or "").strip()
         ydl_opts = {
             "quiet": True,
             "no_warnings": True,
             "extract_flat": True,
             "noplaylist": False,
+            **({"proxy": proxy} if proxy else {}),
             **self._cookie_opts(),
         }
         try:
@@ -397,6 +403,13 @@ class BatchTabMixin:
             return
         self.queue.resume_item(item["id"])
         self._set_status(f"Resumed: {item.get('title', 'item')}")
+
+    def _queue_cancel_item(self):
+        item = self._selected_queue_item()
+        if not item:
+            return
+        self.queue.cancel_item(item["id"])
+        self._set_status(f"Cancelled: {item.get('title', 'item')}")
 
     def _queue_retry(self):
         item = self._selected_queue_item()

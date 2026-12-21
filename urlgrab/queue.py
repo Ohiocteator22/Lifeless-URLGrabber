@@ -18,6 +18,11 @@ DEFAULT_HEIGHT = 1080
 DEFAULT_CONTAINER = "mp4"
 
 
+class DownloadCancelled(Exception):
+    """Raised inside a progress hook to abort the current download."""
+    pass
+
+
 def _new_item(url, title="Pending…", height=None,
               container=DEFAULT_CONTAINER, out_dir=None,
               priority=0, retries_left=2):
@@ -48,6 +53,9 @@ class QueueManager:
         self._stop_flag = False
         self._global_pause = False
         self.auto_retry = 2
+        # When True, the queue pauses itself after an item fails for good
+        # (settings: "Pause queue when a download fails").
+        self.pause_on_error = False
         self.on_update = on_update or (lambda: None)
         self.on_item_done = on_item_done or (lambda item: None)
 
@@ -154,6 +162,24 @@ class QueueManager:
         self.on_update()
 
     # ------------------------------------------------------------------
+    # Cancel (works for in-flight downloads too)
+    # ------------------------------------------------------------------
+    def cancel_item(self, item_id):
+        """Cancel an item.  If it is currently downloading, the progress
+        hook aborts the transfer and the item is marked cancelled."""
+        with self._lock:
+            for item in self.items:
+                if item["id"] != item_id:
+                    continue
+                if item["status"] == STATUS_PENDING:
+                    item["status"] = STATUS_CANCELLED
+                    item["paused"] = False
+                elif item["status"] == STATUS_DOWNLOADING:
+                    item["_cancel"] = True
+                break
+        self.on_update()
+
+    # ------------------------------------------------------------------
     # Retry
     # ------------------------------------------------------------------
     def retry_item(self, item_id, retries=None):
@@ -195,6 +221,7 @@ class QueueManager:
         for item in snapshot:
             item.pop("progress", None)
             item.pop("error", None)
+            item.pop("_cancel", None)
             if item.get("status") == STATUS_DOWNLOADING:
                 item["status"] = STATUS_PENDING
         try:
@@ -376,12 +403,10 @@ class QueueManager:
             target_height = default_height
 
         def hook(d):
+            if item.get("_cancel"):
+                raise DownloadCancelled("Cancelled by user")
             if d["status"] == "downloading":
-                pct_str = d.get("_percent_str", "0%").strip().replace("%", "")
-                try:
-                    item["progress"] = float(pct_str)
-                except ValueError:
-                    item["progress"] = 0.0
+                item["progress"] = downloader.percent_from_hook(d)
                 self.on_update()
             elif d["status"] == "finished":
                 item["progress"] = 100.0
@@ -401,6 +426,14 @@ class QueueManager:
             item["status"] = STATUS_DONE
             item["progress"] = 100.0
             self.on_item_done(item)
+        except DownloadCancelled:
+            with self._lock:
+                item["_cancel"] = False
+                item["status"] = STATUS_CANCELLED
+                item["progress"] = 0.0
+            logger.append(
+                f"Cancelled: {item.get('title', 'item')}", "WARNING"
+            )
         except Exception as e:
             self._handle_error(item, str(e))
 
@@ -424,3 +457,8 @@ class QueueManager:
                 f"Queue item failed: {err[:120]}",
                 "ERROR",
             )
+            if self.pause_on_error:
+                self._global_pause = True
+                logger.append(
+                    "Queue paused (pause-on-failure is enabled)", "WARNING"
+                )

@@ -1,4 +1,5 @@
 import os
+import re
 import shlex
 
 import yt_dlp
@@ -6,15 +7,51 @@ import yt_dlp
 from .config import FFMPEG_DIR, ARIA2C_PATH
 
 
-def fetch_formats(url, cookie_opts=None):
+def fetch_formats(url, cookie_opts=None, net_opts=None):
+    """Fetch metadata for a URL.  net_opts may carry a proxy (rate limit
+    is irrelevant for metadata and is ignored)."""
+    proxy = (net_opts or {}).get("proxy")
     ydl_opts = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
+        **({"proxy": proxy} if proxy else {}),
         **(cookie_opts or {}),
     }
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         return ydl.extract_info(url, download=False)
+
+
+# ----------------------------------------------------------------------
+# Progress helpers
+# ----------------------------------------------------------------------
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def percent_from_hook(d):
+    """Robust download percentage from a yt-dlp progress hook dict.
+
+    Modern yt-dlp wraps `_percent_str` in ANSI color codes, so text
+    parsing is only a last resort; byte counts are preferred.
+    Returns 0.0-100.0 (0.0 when unknown).
+    """
+    if d.get("status") == "finished":
+        return 100.0
+    total = d.get("total_bytes") or d.get("total_bytes_estimate")
+    downloaded = d.get("downloaded_bytes")
+    if total and downloaded is not None:
+        try:
+            return max(0.0, min(100.0, downloaded / total * 100.0))
+        except ZeroDivisionError:
+            return 0.0
+    raw = d.get("_percent_str")
+    if raw:
+        pct_str = _ANSI_RE.sub("", str(raw)).strip().rstrip("%").strip()
+        try:
+            return max(0.0, min(100.0, float(pct_str)))
+        except ValueError:
+            return 0.0
+    return 0.0
 
 
 def filter_and_sort_formats(formats):
@@ -188,15 +225,22 @@ def parse_custom_args(raw):
     try:
         from yt_dlp import parse_options
     except ImportError:
-        try:
-            from yt_dlp.options import parseOpts as parse_options
-        except ImportError:
-            return {}, "yt-dlp parse_options is unavailable"
+        return {}, "yt-dlp parse_options is unavailable"
 
     try:
         tokens = shlex.split(raw, posix=True)
-        _, opts, _ = parse_options(tokens)
-        return opts or {}, None
+        result = parse_options(tokens)
+        if hasattr(result, "options"):
+            # modern yt-dlp returns a ParsedOptions object
+            opts = result.options
+        elif isinstance(result, tuple) and len(result) >= 2:
+            # legacy yt-dlp returned (parser, options, urls)
+            opts = result[1]
+        else:
+            opts = result
+        if isinstance(opts, dict):
+            return opts, None
+        return dict(vars(opts)), None  # optparse.Values fallback
     except Exception as e:
         return {}, str(e)
 

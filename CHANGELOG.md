@@ -22,6 +22,66 @@ _Nothing yet — ideas live in the issue tracker._
 
 ---
 
+## [1.1.10FD] - 2026-November
+
+**Feature-Dense release.** Completes the port to all three major desktop
+platforms, fixes the broken progress display, and wires up features that
+existed in the UI but never actually did anything.
+
+### Added
+
+- **Linux support (official)** — `build-linux.sh`
+  - One-command build: venv → deps → FFmpeg (system or static download)
+    → optional aria2c → icon → PyInstaller
+  - Generates a `URLGrab.desktop` launcher for app menus
+  - Works on Debian/Ubuntu, Fedora, Arch, openSUSE (with package-manager hints)
+- **Windows build script** — `build-windows.bat`
+  - Same one-command flow; downloads FFmpeg from yt-dlp/FFmpeg-Builds
+  - Produces `dist\URLGrab\URLGrab.exe`
+- `requirements.txt` + `requirements-dev.txt` — the repo previously had no
+  dependency manifest at all (`build-macos.sh` referenced a nonexistent
+  requirements file and died immediately)
+- **Audio extraction formats** — the AUDIO tab now offers mp3, m4a, opus,
+  flac and wav (the backend already supported every format; only MP3 was
+  reachable from the UI)
+- **Cancel queue items** — right-click → Cancel now works on items that are
+  actively downloading (the transfer aborts via the progress hook and the
+  item is marked ⏹ Cancelled; `STATUS_CANCELLED` existed but was unreachable)
+- **Test suite** (`tests/`) — URL/bandwidth parsing, format scoring and
+  picking, queue lifecycle, updater version comparison; runs offline
+- Tray icon now uses the real app icon (icon.ico/png) with the generated
+  glyph as fallback
+- Proxy setting now applies to format fetching and playlist expansion too
+  (previously downloads worked through a proxy but metadata fetch didn't)
+- `Delete` key removes the selected queue item
+
+### Changed
+
+- `build-macos.sh` — uses a proper virtualenv instead of `pip3 --user`,
+  prefers native Homebrew FFmpeg on Apple Silicon (evermeet builds are
+  x86_64/Rosetta), guards `iconutil` behind a Darwin check
+- README rewritten: three-platform badges and build table, fixed broken
+  code fences, corrected clone URL, development instructions
+
+### Fixed
+
+- **Progress bar stuck at 0%** — modern yt-dlp wraps `_percent_str` in ANSI
+  color codes, so `float()` failed silently in both the FORMATS hook and the
+  queue hook. Percentage is now computed from byte counts (ANSI text is only
+  a fallback)
+- **"Pause queue when a download fails" did nothing** — the setting existed
+  in SETTINGS and config.json but nothing read it. `QueueManager` now pauses
+  itself when an item fails its final retry
+- **Version mismatch** — `__init__.py` said `1.1.8FD` while the repo was at
+  `1.1.9ES`; the auto-updater compared against GitHub tags and could prompt
+  users to "update" to a version they already run. Now `1.1.10FD`
+- Settings tab scroll: wheel events no longer hijack other tabs, duplicate
+  handlers no longer stack after each theme switch, and Button-4/5 (Linux)
+  scrolling is supported
+- `parse_speed_limit` accepts `500KB` / `5MB` / `1GB` in addition to `5M`-style
+- `URLGrabApp` no longer shadows the inherited `Tk.config` method with a
+  dict attribute (renamed to `app_config`)
+
 ## [1.1.9ES] - 2026-September
 
 **Ecosystem Support release.** URLGrab is no longer Windows-only.

@@ -125,6 +125,11 @@ def parse_speed_limit(text):
     if not text:
         return None
     text = str(text).strip().upper()
+    # Accept both "5M" and "5MB" styles
+    for suffix in ("KB", "MB", "GB"):
+        if text.endswith(suffix):
+            text = text[:-1]
+            break
     if not text:
         return None
     try:

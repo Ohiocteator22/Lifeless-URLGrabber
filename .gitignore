@@ -8,3 +8,15 @@ config.json
 cookies.txt
 *.exe
 .vscode/
+
+# build script artifacts
+.venv/
+ffmpeg
+ffprobe
+aria2c
+ffmpeg.zip
+ffmpeg_tmp/
+ffmpeg-release-*.tar.xz
+icon.icns
+icon.png
+icon.iconset/

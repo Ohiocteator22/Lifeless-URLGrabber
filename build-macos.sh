@@ -5,22 +5,45 @@
 #
 set -e
 
+cd "$(dirname "$0")"
+
 echo ""
 echo "🍎 URLGrab — macOS build"
 echo "========================"
 echo ""
 
 # --- 1. Python dependencies ---------------------------------------------------
+echo "→ Creating virtualenv (.venv)…"
+[ -d .venv ] || python3 -m venv .venv
+# shellcheck disable=SC1091
+source .venv/bin/activate
+
 echo "→ Installing Python dependencies…"
-pip3 install --user --quiet -r requirements.txt
-pip3 install --user --quiet pyinstaller
+python -m pip install --quiet --upgrade pip
+python -m pip install --quiet -r requirements.txt
+python -m pip install --quiet pyinstaller
 
 # --- 2. FFmpeg + FFprobe ------------------------------------------------------
-echo "→ Downloading FFmpeg…"
-curl -sL -o ffmpeg.zip  "https://evermeet.cx/ffmpeg/getrelease/zip"
-curl -sL -o ffprobe.zip "https://evermeet.cx/ffprobe/getrelease/zip"
-unzip -o -q ffmpeg.zip  && rm ffmpeg.zip
-unzip -o -q ffprobe.zip && rm ffprobe.zip
+# evermeet.cx serves x86_64 binaries; on Apple Silicon prefer Homebrew's
+# native ffmpeg when available, else fall back to the (Rosetta-compatible)
+# evermeet build.
+FFMPEG_OK=0
+if [ "$(uname -m)" = "arm64" ] && command -v brew >/dev/null 2>&1; then
+    echo "→ Apple Silicon: installing native FFmpeg via Homebrew…"
+    brew install ffmpeg >/dev/null 2>&1 || true
+    if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+        cp "$(command -v ffmpeg)"  ./ffmpeg
+        cp "$(command -v ffprobe)" ./ffprobe
+        FFMPEG_OK=1
+    fi
+fi
+if [ "$FFMPEG_OK" = "0" ]; then
+    echo "→ Downloading FFmpeg (evermeet.cx)…"
+    curl -sL -o ffmpeg.zip  "https://evermeet.cx/ffmpeg/getrelease/zip"
+    curl -sL -o ffprobe.zip "https://evermeet.cx/ffprobe/getrelease/zip"
+    unzip -o -q ffmpeg.zip  && rm ffmpeg.zip
+    unzip -o -q ffprobe.zip && rm ffprobe.zip
+fi
 chmod +x ffmpeg ffprobe
 
 # --- 3. aria2c (via Homebrew, optional) ---------------------------------------
@@ -36,11 +59,11 @@ else
 fi
 
 # --- 4. Convert icon.ico → icon.icns ------------------------------------------
-if [ -f icon.ico ]; then
+if [ -f icon.ico ] && [ "$(uname)" = "Darwin" ]; then
     echo "→ Converting icon…"
     rm -rf icon.iconset
     mkdir -p icon.iconset
-    python3 - <<'PYEOF'
+    python - <<'PYEOF'
 from PIL import Image
 img = Image.open("icon.ico")
 for s in (16, 32, 64, 128, 256, 512):
@@ -81,3 +104,4 @@ echo ""
 echo "First launch: right-click the app → Open → Open"
 echo "or run:       xattr -cr dist/URLGrab.app"
 echo ""
+deactivate 2>/dev/null || true

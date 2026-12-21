@@ -559,7 +559,11 @@ class FormatsTabMixin:
 
     def _fetch_formats_thread(self, url):
         try:
-            info = downloader.fetch_formats(url, self._cookie_opts())
+            info = downloader.fetch_formats(
+                url,
+                self._cookie_opts(),
+                net_opts=self._net_opts(),
+            )
         except Exception as e:
             self.after(0, lambda: self._show_fetch_error(str(e)))
             return
@@ -770,12 +774,9 @@ class FormatsTabMixin:
     # ------------------------------------------------------------------
     def _progress_hook(self, d):
         if d["status"] == "downloading":
-            pct_str = d.get("_percent_str", "0%").strip().replace("%", "")
-            try:
-                pct = float(pct_str)
-            except ValueError:
-                pct = 0
+            pct = downloader.percent_from_hook(d)
             speed = d.get("_speed_str", "").strip()
+            speed = downloader._ANSI_RE.sub("", speed)
             self.after(0, lambda: self._on_download_progress(pct, speed))
         elif d["status"] == "finished":
             self.after(
